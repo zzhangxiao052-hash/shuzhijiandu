@@ -1,0 +1,147 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>数据库连接</title><link rel="stylesheet" href="../css/style.css"></head><body>
+<div class="page">
+  <div class="page-head">
+    <div><div class="breadcrumb">数据接入 / 数据库连接</div><h2 class="page-title">数据库连接</h2></div>
+    <button class="btn primary" onclick="addConn()">+ 新建连接</button>
+  </div>
+
+  <!-- 连接列表 -->
+  <div class="card" style="margin-bottom:14px">
+    <div class="card-title">已配置数据库连接</div>
+    <table class="table">
+      <thead><tr><th>连接名称</th><th>数据库类型</th><th>主机地址</th><th>数据库名</th><th>最近验证</th><th>状态</th><th>操作</th></tr></thead>
+      <tbody id="tb"></tbody>
+    </table>
+    <div id="pg"></div>
+  </div>
+
+  <!-- 新建/编辑连接表单 -->
+  <div class="card" id="formCard">
+    <div class="card-title" id="formTitle">新建连接</div>
+    <div class="card-body" style="display:grid;grid-template-columns:1fr 1fr;gap:24px">
+      <div>
+        <div class="field"><label>连接名称 <span style="color:var(--c-danger)">*</span></label>
+          <input id="fName" class="form-control" style="width:100%" placeholder="例：财政核心库"></div>
+        <div class="field"><label>数据库类型 <span style="color:var(--c-danger)">*</span></label>
+          <select id="fType" class="form-control" style="width:100%">
+            <option>MySQL</option><option>PostgreSQL</option><option>Oracle</option>
+            <option>SQL Server</option><option>达梦（DM）</option><option>人大金仓（KingbaseES）</option>
+          </select>
+        </div>
+        <div class="field"><label>主机地址 <span style="color:var(--c-danger)">*</span></label>
+          <input id="fHost" class="form-control" style="width:100%" placeholder="192.168.1.100"></div>
+        <div class="field"><label>端口</label>
+          <input id="fPort" class="form-control" style="width:100%" placeholder="3306"></div>
+        <div class="field"><label>数据库名 <span style="color:var(--c-danger)">*</span></label>
+          <input id="fDb" class="form-control" style="width:100%" placeholder="supervisor_db"></div>
+      </div>
+      <div>
+        <div class="field"><label>用户名 <span style="color:var(--c-danger)">*</span></label>
+          <input id="fUser" class="form-control" style="width:100%" placeholder="db_user"></div>
+        <div class="field"><label>密码</label>
+          <input id="fPwd" class="form-control" style="width:100%" type="password" placeholder="••••••••"></div>
+        <div class="field"><label>连接字符串（自动生成，可手动覆盖）</label>
+          <textarea id="fConn" class="form-control" rows="3" style="width:100%;resize:vertical;font-family:monospace;font-size:12px"
+            placeholder="jdbc:mysql://192.168.1.100:3306/supervisor_db?useSSL=false&characterEncoding=utf8"></textarea>
+        </div>
+        <div class="field"><label>备注说明</label>
+          <input class="form-control" style="width:100%" placeholder="可填写该连接的用途说明"></div>
+      </div>
+    </div>
+    <div style="padding:0 16px 16px;display:flex;gap:10px">
+      <button class="btn primary" onclick="testConn()">🔌 验证连接</button>
+      <button class="btn primary" onclick="saveConn()">保存</button>
+      <button class="btn ghost" onclick="resetForm()">重置</button>
+    </div>
+    <div id="testResult" style="display:none;margin:0 16px 16px;padding:12px;border-radius:6px;font-size:13px"></div>
+  </div>
+</div>
+
+<script src="../js/mock.js"></script>
+<script src="../js/common.js"></script>
+<script>
+// [数据修改区] 已配置数据库连接数据
+const conns = [
+  { name:'财政核心业务库', type:'Oracle',     host:'10.0.1.50',  db:'czj_core',   testTime:'2026-08-13 08:10', status:'running' },
+  { name:'国企报表统计库', type:'MySQL',      host:'10.0.2.30',  db:'soe_stats',  testTime:'2026-08-12 17:22', status:'running' },
+  { name:'人才公共服务库', type:'PostgreSQL', host:'10.0.3.88',  db:'hr_service', testTime:'2026-08-10 09:05', status:'stopped' },
+  { name:'达梦业务库',     type:'达梦（DM）', host:'10.0.4.100', db:'dm_test',    testTime:'2026-08-08 14:30', status:'stopped' },
+];
+
+function render(){
+  tb.innerHTML = conns.map((x,i) => `<tr>
+    <td><b>${x.name}</b></td>
+    <td><span class="badge" style="color:var(--c-primary);background:var(--c-primary-light)">${x.type}</span></td>
+    <td style="font-size:12px;color:var(--c-text-sub)">${x.host}</td>
+    <td>${x.db}</td><td>${x.testTime}</td>
+    <td>${statusTag(x.status)}</td>
+    <td class="ops">
+      <button class="link" onclick="pingConn(${i})">验证连接</button>
+      <button class="link" onclick="loadConn(${i})">编辑</button>
+      <button class="link" onclick="confirmBox('确认删除该连接配置？').then(ok=>{if(ok){conns.splice(${i},1);render();toast('已删除','success')}})">删除</button>
+    </td>
+  </tr>`).join('');
+  pg.innerHTML = pager(conns.length);
+}
+
+function addConn(){ resetForm(); formTitle.textContent='新建连接'; }
+
+function loadConn(i){
+  var c = conns[i];
+  fName.value=c.name; fType.value=c.type; fHost.value=c.host; fDb.value=c.db;
+  fConn.value=`jdbc:${c.type.toLowerCase().replace('（dm）','').replace('（kingbasees）','')}://${c.host}/${c.db}`;
+  formTitle.textContent='编辑连接 — '+c.name;
+  formCard.scrollIntoView({behavior:'smooth'});
+}
+
+function resetForm(){
+  [fName,fHost,fPort,fDb,fUser,fPwd,fConn].forEach(el=>el.value='');
+  testResult.style.display='none';
+}
+
+// 更新连接字符串预览
+[fType,fHost,fPort,fDb].forEach(el=>el&&el.addEventListener('input',()=>{
+  var type=(fType.value||'mysql').toLowerCase().split('（')[0];
+  var host=fHost.value||'localhost';
+  var port=fPort.value||(type==='oracle'?'1521':type==='postgresql'?'5432':'3306');
+  var db=fDb.value||'dbname';
+  fConn.value=`jdbc:${type}://${host}:${port}/${db}`;
+}));
+
+function testConn(){
+  if(!fHost.value||!fDb.value){ toast('请先填写主机地址和数据库名','error'); return; }
+  testResult.style.display='none';
+  runProgress(['正在建立 TCP 连接…','发送握手报文…','验证账号权限…'],()=>{
+    var ok = Math.random() > 0.2;
+    testResult.style.display='block';
+    testResult.style.background = ok ? '#edf9f1' : '#fff5f5';
+    testResult.style.color = ok ? 'var(--c-done)' : 'var(--c-danger)';
+    testResult.style.border = ok ? '1px solid #27ae6033' : '1px solid #e14b4b33';
+    testResult.textContent = ok
+      ? '✅ 连接成功！数据库版本：'+fType.value+' 8.0.28，可用表数量：12，延迟：8ms'
+      : '❌ 连接失败：Connection refused — 请检查主机地址、端口及防火墙配置。';
+    toast(ok?'连接验证通过':'连接验证失败', ok?'success':'error');
+  });
+}
+}
+
+function saveConn(){
+  if(!fName.value||!fHost.value){ toast('请填写必填项（标 * 号项）','error'); return; }
+  conns.unshift({name:fName.value,type:fType.value,host:fHost.value,db:fDb.value,testTime:'未验证',status:'stopped'});
+  render(); resetForm();
+  toast('连接配置已保存','success');
+}
+
+function pingConn(i){
+  runProgress(['建立连接…','验证权限…'],()=>{
+    conns[i].testTime='2026-08-13 '+(new Date().toTimeString().slice(0,5));
+    conns[i].status='running';
+    render(); toast('连接验证通过','success');
+  });
+}
+  });
+}
+
+render();
+</script>
+</body></html>

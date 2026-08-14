@@ -1,0 +1,90 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>角色权限</title><link rel="stylesheet" href="../css/style.css"></head><body>
+<div class="page">
+  <div class="page-head">
+    <div><div class="breadcrumb">系统设置 / 角色权限</div><h2 class="page-title">角色权限</h2></div>
+    <button class="btn primary" onclick="addRole()">+ 新增角色</button>
+  </div>
+
+  <div class="split">
+    <!-- 左侧角色列表 -->
+    <div class="card card-body">
+      <div id="roles"></div>
+    </div>
+
+    <!-- 右侧页面权限配置 -->
+    <div class="card">
+      <div class="card-title">页面级权限配置 — <span id="roleTitle">系统管理员</span></div>
+      <div class="card-body">
+        <table class="table" style="margin-bottom:0">
+          <thead><tr><th>功能模块</th><th>页面访问权限</th></tr></thead>
+          <tbody id="perm"></tbody>
+        </table>
+      </div>
+      <div style="padding:14px">
+        <button class="btn primary" onclick="toast('角色权限已保存','success')">保存权限</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="../js/mock.js"></script>
+<script src="../js/common.js"></script>
+<script>
+// [数据修改区] 简化的页面级权限树
+const pagePerms = [
+  { module:'运行概况',   pages:['运行概况'] },
+  { module:'数据接入',   pages:['数据导入','API 接入','数据库连接'] },
+  { module:'监督建模',   pages:['规则模型','模型运行','线索归档'] },
+  { module:'线索分派',   pages:['线索分派'] },
+  { module:'核查任务',   pages:['核查任务'] },
+  { module:'系统设置',   pages:['用户管理','角色权限'] },
+];
+
+let currentRole = 0;
+
+function renderRoles(){
+  roles.innerHTML = MOCK.roles.map((r,i) => `
+    <div class="tree-item ${i===currentRole?'active':''}" onclick="switchRole(${i})">
+      ${r}
+      ${i>0?`<button class="link" style="float:right;font-size:12px;color:var(--c-text-sub)" onclick="event.stopPropagation();confirmBox('确认删除角色「${r}」？').then(ok=>{if(ok){MOCK.roles.splice(${i},1);if(currentRole>=${i})currentRole=Math.max(0,currentRole-1);renderRoles();renderPerms();}})">删除</button>`:''}
+    </div>
+  `).join('');
+}
+
+function switchRole(i){
+  currentRole = i;
+  renderRoles();
+  renderPerms();
+}
+
+function renderPerms(){
+  roleTitle.textContent = MOCK.roles[currentRole];
+  perm.innerHTML = pagePerms.map((m,mi) => `<tr>
+    <td style="vertical-align:top;padding-top:18px"><b>${m.module}</b></td>
+    <td>${m.pages.map((p,pi) => `
+      <label style="display:block;margin:6px 0">
+        <input type="checkbox" ${(currentRole===0 || (currentRole===1 && mi<4) || (currentRole===2 && mi===4))?'checked':''}>
+        ${p}
+      </label>
+    `).join('')}</td>
+  </tr>`).join('');
+}
+
+function addRole(){
+  modal({title:'新增角色',html:`
+    <div class="field"><label>角色名称</label><input id="newRole" class="form-control" style="width:100%" placeholder="例：审计专员"></div>
+    <div class="field"><label>角色描述</label><textarea class="form-control" rows="3" style="width:100%" placeholder="该角色的职责范围"></textarea></div>
+  `,onOk:()=>{
+    let n = document.getElementById('newRole');
+    if(n&&n.value.trim()){
+      MOCK.roles.push(n.value.trim());
+      renderRoles();
+      toast('角色已新增','success');
+    }
+  }});
+}
+
+renderRoles();
+renderPerms();
+</script>
+</body></html>

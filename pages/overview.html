@@ -1,0 +1,21 @@
+﻿<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>运行概况</title><link rel="stylesheet" href="../css/style.css"></head><body><div class="page"><div class="page-head"><div><div class="breadcrumb">运行概况</div><h2 class="page-title">运行概况</h2></div></div><div class="kpis"><div class="kpi card">已接入数据资产<div class="num" id="k1"></div></div><div class="kpi card">在用监督模型<div class="num" id="k2"></div></div><div class="kpi card">累计运行次数<div class="num" id="k3"></div></div><div class="kpi card">待分派线索<div class="num" id="k4"></div></div></div><div class="grid two"><div class="card"><div class="card-title">近 30 天线索趋势</div><div id="c1" style="height:300px"></div></div><div class="card"><div class="card-title">监督领域分布</div><div id="c2" style="height:300px"></div></div><div class="card"><div class="card-title">线索处置进度</div><div id="c3" style="height:300px"></div></div><div class="card"><div class="card-title">最新线索</div><div class="card-body" id="latest"></div></div></div></div><script src="../vendor/echarts.min.js"></script><script src="../js/mock.js"></script><script src="../js/common.js"></script><script>
+k1.textContent=MOCK.uploads.length;k2.textContent=MOCK.models.length;k3.textContent=MOCK.runs.length;k4.textContent=MOCK.warnings.filter(x=>x.status==='todo').length;
+/* [颜色修改区] 图表主题色 */
+const CLR={primary:'#2f5aa8',decision:'#3b82c4',execute:'#e0a63c',quality:'#48a999'};
+/* [数据修改区] 近30天线索趋势（折线） */
+echarts.init(c1).setOption({grid:{left:40,right:20,top:30,bottom:30},tooltip:{trigger:'axis'},
+  xAxis:{type:'category',data:['第1周','第2周','第3周','第4周','第5周','第6周','第7周','本周'],boundaryGap:false},
+  yAxis:{type:'value'},
+  series:[{name:'线索数',type:'line',smooth:true,areaStyle:{opacity:.15},itemStyle:{color:CLR.primary},data:[3,5,4,8,7,11,9,12]}]});
+/* [数据修改区] 监督领域分布（饼图） */
+echarts.init(c2).setOption({tooltip:{trigger:'item'},legend:{bottom:0},
+  color:[CLR.decision,CLR.execute,CLR.quality],
+  series:[{type:'pie',radius:['40%','66%'],center:['50%','44%'],
+    data:[{value:6,name:'国有企业'},{value:8,name:'资金资产'},{value:9,name:'营商环境'}]}]});
+/* [数据修改区] 线索处置进度（柱图） */
+echarts.init(c3).setOption({grid:{left:40,right:20,top:30,bottom:30},tooltip:{trigger:'axis'},
+  xAxis:{type:'category',data:['待分派','已分派','办理中','已办结']},yAxis:{type:'value'},
+  series:[{type:'bar',barWidth:'46%',itemStyle:{color:CLR.primary,borderRadius:[4,4,0,0]},data:[2,2,1,2]}]});
+latest.innerHTML=MOCK.warnings.slice(0,7).map(x=>`<p>${x.name} ${stageTag(x.stage)} <span style="float:right;color:var(--c-text-sub)">${x.time}</span></p>`).join('');
+window.addEventListener('resize',()=>{echarts.getInstanceByDom(c1).resize();echarts.getInstanceByDom(c2).resize();echarts.getInstanceByDom(c3).resize();});
+</script></body></html>

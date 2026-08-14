@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>规则编排器</title>
+  <link rel="stylesheet" href="../css/style.css">
+  <link rel="stylesheet" href="../vendor/drawflow.min.css">
+</head>
+<body>
+<div class="canvas-page">
+  <!-- 顶部工具栏 -->
+  <div class="canvas-top">
+    <div>
+      <button class="btn ghost" onclick="location.href='./model-list.html'">← 返回列表</button>
+      <b id="modelName">未命名模型</b>
+      <button class="link" onclick="rename()">✎</button>
+      <span style="margin-left:10px">● 草稿</span>
+    </div>
+    <div>
+      <button class="btn primary" onclick="toast('模型已保存','success')">保存</button>
+      <button class="btn primary" onclick="exec()">▶ 执行</button>
+      <button class="btn danger" onclick="clearAll()">清空</button>
+      <button class="btn" onclick="editor.zoom_out();zoom-=10;z.innerText=zoom+'%'">-</button>
+      <span id="z">100%</span>
+      <button class="btn" onclick="editor.zoom_in();zoom+=10;z.innerText=zoom+'%'">+</button>
+    </div>
+  </div>
+
+  <!-- 左侧节点库 -->
+  <aside class="node-panel">
+    <h3>节点库</h3>
+    <div id="nodeLib"></div>
+  </aside>
+
+  <!-- 中间画布 -->
+  <main class="canvas-wrap">
+    <div id="drawflow" style="width:100%;height:100%"></div>
+  </main>
+
+  <!-- 右侧配置面板 -->
+  <aside class="config-panel" id="cfg">
+    <h3>配置面板</h3>
+    <p style="color:var(--c-text-sub)">请选择一个节点查看配置</p>
+  </aside>
+</div>
+
+<script src="../js/mock.js"></script>
+<script src="../js/common.js"></script>
+<script src="../vendor/drawflow.min.js"></script>
+<script>
+let params = new URLSearchParams(location.search);
+let zoom = 100;
+let offset = 0;
+
+modelName.textContent = params.get('name') || '未命名模型';
+
+// [数据修改区] 15种节点定义：[type, icon, name, class, inputs, outputs]
+const nodes = [
+  { g:'输入输出', items: [
+    ['data',   '📥', '数据源输入', 'input', 0, 1],
+    ['output', '📤', '结果输出',   'input', 1, 0],
+    ['merge',  '🔀', '数据汇合',   'clean', 2, 1]
+  ]},
+  { g:'数据处理', items: [
+    ['clean',   '🧹', '数据清洗', 'clean', 1, 1],
+    ['dedupe',  '🪪', '去重',     'clean', 1, 1],
+    ['replace', '🔁', '规则替换', 'clean', 1, 1],
+    ['field',   '🧩', '字段映射', 'clean', 1, 1]
+  ]},
+  { g:'规则分析', items: [
+    ['compare',   '⚖', '条件比对', 'analyze', 2, 1],
+    ['threshold', '🔍', '阈值筛选', 'analyze', 1, 1],
+    ['time',      '⏱', '时限判断', 'analyze', 1, 1],
+    ['group',     '📊', '分组统计', 'analyze', 1, 1],
+    ['logic',     '🔗', '逻辑组合', 'analyze', 2, 1]
+  ]},
+  { g:'预警输出', items: [
+    ['warn',   '🚨', '预警规则', 'warn', 1, 1],
+    ['level',  '🏷', '风险定级', 'warn', 1, 1],
+    ['report', '📄', '报告生成', 'warn', 1, 0]
+  ]}
+];
+
+// 初始化 Drawflow（必须在渲染节点库之前）
+let editor = new Drawflow(document.getElementById('drawflow'));
+editor.start();
+
+// 辅助函数：根据类型获取节点元数据
+function meta(t) {
+  return nodes.flatMap(g => g.items).find(x => x[0] === t) || nodes[0].items[0];
+}
+
+// 渲染左侧节点库
+nodeLib.innerHTML = nodes.map(g => `
+  <div class="node-group">
+    <h4>${g.g}</h4>
+    ${g.items.map(n => `
+      <div class="node-item" draggable="true" data-type="${n[0]}">
+        ${n[1]} ${n[2]}
+      </div>
+    `).join('')}
+  </div>
+`).join('');
+
+// 生成节点 HTML
+function html(t) {
+  let m = meta(t);
+  return `
+    <div class="mnode mnode--${m[3]}">
+      <div class="mnode__bar">
+        <span class="mnode__ico">${m[1]}</span>
+        ${m[2]}
+      </div>
+      <div class="mnode__desc">${desc(t)}</div>
+    </div>
+  `;
+}
+
+// 节点描述文字
+function desc(t) {
+  const map = {
+    data: '接入数据源，支持Excel、数据库、API等多种格式',
+    output: '输出最终审核结果，生成可疑线索清单',
+    merge: '合并多个数据源，支持内连接、左连接等方式',
+    clean: '清洗脏数据，去除空值、异常值、重复记录',
+    dedupe: '按指定字段去除重复数据，保留首条或末条',
+    replace: '批量替换字段内容，支持正则表达式匹配',
+    field: '重命名或映射字段，统一不同数据源的字段名',
+    compare: '比对两个数据表，发现差异或关联关系',
+    threshold: '设定数值或时间阈值，筛选超限数据',
+    time: '判断时限是否超期，支持工作日和自然日',
+    group: '按字段分组统计，计算求和、平均、计数等',
+    logic: '组合多个条件，支持与、或、非逻辑运算',
+    warn: '触发预警规则，生成可疑线索并标注风险等级',
+    level: '根据金额、时长等指标自动划分风险等级',
+    report: '生成规则执行报告，汇总命中情况和统计数据'
+  };
+  return map[t] || '低代码规则节点，可拖拽连线配置';
+}
+
+// 添加节点到画布
+function add(t, x, y) {
+  let m = meta(t);
+  console.log('add() 被调用:', {
+    type: t,
+    meta: m,
+    x: x || 320 + offset,
+    y: y || 120 + offset,
+    inputs: m[4],
+    outputs: m[5]
+  });
+
+  let id = editor.addNode(
+    t,              // name
+    m[4],           // inputs
+    m[5],           // outputs
+    x || 320 + offset,
+    y || 120 + offset,
+    m[3],           // class
+    {},             // data
+    html(t)         // html
+  );
+
+  console.log('editor.addNode() 返回 id:', id);
+  console.log('当前画布节点数:', Object.keys(editor.drawflow.drawflow.Home.data).length);
+
+  offset = (offset + 28) % 140;
+  return id;
+}
+
+// 节点库点击和拖拽事件（必须在渲染节点库之后立即绑定）
+document.querySelectorAll('.node-item').forEach(item => {
+  // 点击节点库中的节点 → 在画布中央添加
+  item.addEventListener('click', function() {
+    console.log('点击节点:', this.dataset.type);
+    add(this.dataset.type);
+  });
+
+  // 开始拖拽
+  item.addEventListener('dragstart', function(e) {
+    console.log('开始拖拽:', this.dataset.type);
+    e.dataTransfer.setData('type', this.dataset.type);
+  });
+});
+
+// 画布拖放事件
+let drawflow = document.getElementById('drawflow');
+drawflow.addEventListener('dragover', function(e) {
+  e.preventDefault();
+});
+
+drawflow.addEventListener('drop', function(e) {
+  e.preventDefault();
+  var type = e.dataTransfer.getData('type');
+  console.log('画布接收拖放:', type);
+  if (!type) return;
+
+  // 关键修正：使用 editor.precanvas 的位置，并除以 zoom
+  var r = editor.precanvas.getBoundingClientRect();
+  var x = (e.clientX - r.x) / editor.zoom;
+  var y = (e.clientY - r.y) / editor.zoom;
+  console.log('计算位置:', x, y, 'zoom:', editor.zoom);
+  add(type, x, y);
+});
+
+// 节点选中事件 → 显示配置面板
+editor.on('nodeSelected', id => {
+  let n = editor.getNodeFromId(id);
+  if (!n) return;
+
+  let t = n.name;
+  let m = meta(t);
+
+  cfg.innerHTML = `
+    <h3>${m[1]} ${m[2]}</h3>
+    <button class="btn danger" onclick="editor.removeNodeId('node-${id}');cfg.innerHTML='<h3>配置面板</h3><p style=color:var(--c-text-sub)>请选择一个节点查看配置</p>'">删除此节点</button>
+    <div style="margin-top:14px">${form(t)}</div>
+    <button class="btn primary" onclick="toast('配置已保存','success')">应用</button>
+  `;
+});
+
+// 根据节点类型生成配置表单
+function form(t) {
+  if (t === 'dedupe') {
+    return `
+      <div class="field">
+        <label>去重依据字段</label>
+        <label><input type="checkbox" checked> 单位名称</label><br>
+        <label><input type="checkbox" checked> 资产编号</label><br>
+        <label><input type="checkbox"> 凭证号</label>
+      </div>
+      <div class="field">
+        <label>保留策略</label>
+        <select class="form-control" style="width:100%">
+          <option>保留首条</option>
+          <option>保留末条</option>
+        </select>
+      </div>
+    `;
+  }
+
+  if (t === 'compare') {
+    return `
+      <div class="field">
+        <label>主表</label>
+        <select class="form-control" style="width:100%"><option>资产表</option></select>
+      </div>
+      <div class="field">
+        <label>比对表</label>
+        <select class="form-control" style="width:100%"><option>使用记录表</option></select>
+      </div>
+      <div class="field">
+        <label>比对方式</label>
+        <select class="form-control" style="width:100%">
+          <option>相等</option>
+          <option>不等</option>
+          <option>差值大于阈值</option>
+        </select>
+      </div>
+    `;
+  }
+
+  if (t === 'threshold') {
+    return `
+      <div class="field">
+        <label>字段</label>
+        <select class="form-control" style="width:100%">
+          <option>闲置天数</option>
+          <option>金额</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>条件</label>
+        <select class="form-control" style="width:60px">
+          <option>></option>
+          <option>≥</option>
+        </select>
+        <input class="form-control" value="180" style="width:120px;display:inline-block;margin-left:6px">
+      </div>
+    `;
+  }
+
+  if (t === 'warn') {
+    return `
+      <div class="field">
+        <label>预警名称</label>
+        <input class="form-control" value="资产闲置预警" style="width:100%">
+      </div>
+      <div class="field">
+        <label>预警等级</label>
+        <select class="form-control" style="width:100%">
+          <option>高</option>
+          <option>中</option>
+          <option>低</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>命中提示语</label>
+        <textarea class="form-control" style="width:100%" rows="3">发现长期闲置资产，请核查。</textarea>
+      </div>
+    `;
+  }
+
+  // 默认配置表单
+  return `
+    <div class="field">
+      <label>节点名称</label>
+      <input class="form-control" value="${meta(t)[2]}" style="width:100%">
+    </div>
+    <div class="field">
+      <label>处理策略</label>
+      <select class="form-control" style="width:100%">
+        <option>默认策略</option>
+        <option>严格模式</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>备注</label>
+      <textarea class="form-control" style="width:100%" rows="3">可按汇报需要修改配置项。</textarea>
+    </div>
+  `;
+}
+
+// 初始化画布内容
+function init() {
+  if (params.get('mode') === 'new') {
+    // 新建模式：只放一个数据源节点
+    add('data', 120, 160);
+    return;
+  }
+
+  // 编辑模式：加载6个节点示例流程
+  let a = add('data', 80, 160);
+  let b = add('dedupe', 310, 160);
+  let c = add('compare', 540, 150);
+  let d = add('threshold', 770, 160);
+  let e = add('warn', 1000, 160);
+  let f = add('output', 1230, 160);
+
+  // 延迟连线（等待节点DOM渲染完成）
+  setTimeout(() => {
+    editor.addConnection(a, b, 'output_1', 'input_1');
+    editor.addConnection(b, c, 'output_1', 'input_1');
+    editor.addConnection(c, d, 'output_1', 'input_1');
+    editor.addConnection(d, e, 'output_1', 'input_1');
+    editor.addConnection(e, f, 'output_1', 'input_1');
+  }, 60);
+}
+
+function rename() {
+  let n = prompt('请输入模型名称', modelName.textContent);
+  if (n) modelName.textContent = n;
+}
+
+function exec() {
+  runProgress(['正在拉取数据源…', '数据清洗中…', '规则比对中…', '生成线索…'], () => {
+    toast('执行完成，本次命中 12 条可疑线索，可前往【模型运行】审核', 'success');
+  });
+}
+
+function clearAll() {
+  confirmBox('确认清空当前画布？').then(ok => {
+    if (ok) {
+      editor.clear();
+      toast('画布已清空');
+    }
+  });
+}
+
+init();
+</script>
+</body>
+</html>

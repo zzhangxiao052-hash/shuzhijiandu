@@ -1,0 +1,21 @@
+node_modules/
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.env
+.env.local
+
+# 文档和截图不部署
+施工文档/
+系统讲解口播稿.md
+验收清单.md
+平台规划.docx
+*.png
+*.jpg
+*.jpeg
+*.gif

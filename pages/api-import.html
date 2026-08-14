@@ -1,0 +1,108 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>API 接入</title><link rel="stylesheet" href="../css/style.css"></head><body>
+<div class="page">
+  <div class="page-head">
+    <div><div class="breadcrumb">数据接入 / API 接入</div><h2 class="page-title">API 接入</h2></div>
+    <button class="btn primary" onclick="addApi()">+ 新增接口</button>
+  </div>
+
+  <!-- 接口列表 -->
+  <div class="card" style="margin-bottom:14px">
+    <div class="card-title">已配置接口列表</div>
+    <table class="table">
+      <thead><tr><th>接口名称</th><th>接口地址</th><th>请求方式</th><th>数据目标表</th><th>拉取频率</th><th>最近同步</th><th>状态</th><th>操作</th></tr></thead>
+      <tbody id="tb"></tbody>
+    </table>
+    <div id="pg"></div>
+  </div>
+
+  <!-- 接口调试区 -->
+  <div class="card">
+    <div class="card-title">接口调试</div>
+    <div class="card-body" style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+      <div>
+        <div class="field"><label>接口地址</label><input id="testUrl" class="form-control" placeholder="https://api.example.com/data" style="width:100%"></div>
+        <div class="field"><label>请求方式</label>
+          <select class="form-control" style="width:100%"><option>GET</option><option>POST</option></select>
+        </div>
+        <div class="field"><label>请求头（JSON 格式）</label>
+          <textarea class="form-control" rows="3" style="width:100%;resize:vertical" placeholder='{"Authorization":"Bearer xxx","Content-Type":"application/json"}'></textarea>
+        </div>
+        <div class="field"><label>请求体（POST 时填写）</label>
+          <textarea class="form-control" rows="3" style="width:100%;resize:vertical" placeholder='{"pageNo":1,"pageSize":100}'></textarea>
+        </div>
+        <button class="btn primary" onclick="testApi()">▶ 发起请求</button>
+      </div>
+      <div>
+        <div class="field"><label>响应结果</label>
+          <textarea id="testResult" class="form-control" rows="12" style="width:100%;resize:vertical;font-family:monospace;font-size:12px" placeholder="点击「发起请求」后，响应结果将显示在此处" readonly></textarea>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="../js/mock.js"></script>
+<script src="../js/common.js"></script>
+<script>
+// [数据修改区] 已配置接口数据
+const apis = [
+  { name:'财政资金拨付接口',url:'https://api.czj.example.gov.cn/fund/list', method:'GET', table:'fund_payment', freq:'每日 06:00', lastSync:'2026-08-13 06:02', status:'running' },
+  { name:'国企报表数据接口',url:'https://api.sasac.example.gov.cn/report', method:'POST', table:'soe_report',   freq:'每周一 08:00', lastSync:'2026-08-11 08:05', status:'running' },
+  { name:'营商环境评价接口',url:'https://api.amr.example.gov.cn/bizenv',   method:'GET', table:'biz_score',    freq:'每月 1 日',   lastSync:'2026-08-01 07:00', status:'stopped' },
+];
+
+function render(){
+  tb.innerHTML = apis.map((x,i) => `<tr>
+    <td>${x.name}</td><td style="font-size:12px;color:var(--c-text-sub)">${x.url}</td>
+    <td><span class="badge" style="color:var(--c-primary);background:var(--c-primary-light)">${x.method}</span></td>
+    <td>${x.table}</td><td>${x.freq}</td><td>${x.lastSync}</td>
+    <td>${statusTag(x.status)}</td>
+    <td class="ops">
+      <button class="link" onclick="runSync(${i})">立即同步</button>
+      <button class="link" onclick="editApi(${i})">编辑</button>
+      <button class="link" onclick="confirmBox('确认删除该接口配置？').then(ok=>{if(ok){apis.splice(${i},1);render();toast('已删除','success')}})">删除</button>
+    </td>
+  </tr>`).join('');
+  pg.innerHTML = pager(apis.length);
+}
+
+function addApi(){
+  modal({title:'新增 API 接口',html:`
+    <div class="field"><label>接口名称</label><input class="form-control" style="width:100%" placeholder="例：财政资金拨付接口"></div>
+    <div class="field"><label>接口地址</label><input class="form-control" style="width:100%" placeholder="https://api.example.com/endpoint"></div>
+    <div class="field"><label>请求方式</label><select class="form-control" style="width:100%"><option>GET</option><option>POST</option></select></div>
+    <div class="field"><label>数据目标表名</label><input class="form-control" style="width:100%" placeholder="fund_payment"></div>
+    <div class="field"><label>拉取频率</label><select class="form-control" style="width:100%"><option>每日 06:00</option><option>每小时</option><option>每周一 08:00</option><option>每月 1 日</option><option>手动触发</option></select></div>
+    <div class="field"><label>认证方式</label><select class="form-control" style="width:100%"><option>Bearer Token</option><option>API Key</option><option>无需认证</option></select></div>
+    <div class="field"><label>Token / Key</label><input class="form-control" style="width:100%" type="password" placeholder="填写鉴权凭证"></div>
+  `,onOk:()=>toast('接口配置已保存，将在下次定时窗口自动拉取','success')});
+}
+
+function editApi(i){ addApi(); }
+
+function runSync(i){
+  runProgress(['正在建立连接…','拉取远端数据…','格式转换入库…','更新完成'],()=>{
+    apis[i].lastSync='2026-08-13 '+(new Date().toTimeString().slice(0,5));
+    render();
+    toast('同步成功，本次拉取 '+(Math.floor(Math.random()*200)+50)+' 条数据','success');
+  });
+}
+
+function testApi(){
+  var url = testUrl.value.trim();
+  if(!url){ toast('请先填写接口地址','error'); return; }
+  runProgress(['发起请求…','等待响应…','解析数据…'], ()=>{
+    testResult.value = JSON.stringify({
+      code:200, msg:'success', total:128, data:[
+        {id:'F001',unit:'市城投集团',amount:150000,date:'2026-08-10'},
+        {id:'F002',unit:'市地产集团',amount:88000, date:'2026-08-11'},
+        {id:'F003',unit:'市交通局',  amount:320000,date:'2026-08-12'},
+      ]
+    }, null, 2);
+    toast('请求成功，返回 3 条数据','success');
+  });
+}
+
+render();
+</script>
+</body></html>
